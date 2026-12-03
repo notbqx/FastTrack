@@ -1,18 +1,82 @@
 <!DOCTYPE html>
+<!--
+  PR Pay Tracker: page shell.
+  This file only holds the phone frame and the SEO / social tags. Everything you see inside the
+  phone is drawn by js/app.js, which fills the three empty containers below:
+    #screen   the current screen (Home, Today, Calendar, Settings, Notifications)
+    #nav      the bottom navigation bar
+    #overlay  pop-ups drawn on top (the Calendar day card and the bottom sheets)
+  Scripts load in order: engine.js (pay + tax math) first, then app.js (screens), which uses it.
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PR Pay Tracker demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+<!-- ===== SEO: what search engines show ===== -->
+<title>PR Pay Tracker: Puerto Rico Paycheck and Tax Calculator</title>
+<meta name="description" content="Log your shifts and see your gross and net pay with Puerto Rico taxes (Social Security, Medicare, SINOT and PR income tax), overtime and holiday pay. Free, in English and Spanish.">
+<meta name="keywords" content="Puerto Rico paycheck calculator, PR tax calculator, net pay, SINOT, overtime, shift tracker, calculadora de nómina Puerto Rico">
+<meta name="robots" content="index, follow">
+<!-- The one official address of this page. If the site moves (e.g. a custom domain), update every URL in this file,
+     robots.txt and sitemap.xml. -->
+<link rel="canonical" href="https://gregarious-capybara-fe4c84.netlify.app/">
+
+<!-- ===== Social previews (Facebook, WhatsApp, iMessage, X) ===== -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PR Pay Tracker">
+<meta property="og:title" content="PR Pay Tracker: Puerto Rico Paycheck and Tax Calculator">
+<meta property="og:description" content="Log your shifts and see your net pay after Puerto Rico taxes, overtime and holiday pay.">
+<meta property="og:url" content="https://gregarious-capybara-fe4c84.netlify.app/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="es_PR">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="PR Pay Tracker: Puerto Rico Paycheck and Tax Calculator">
+<meta name="twitter:description" content="Log your shifts and see your net pay after Puerto Rico taxes, overtime and holiday pay.">
+
+<!-- ===== Phone / browser look ===== -->
+<meta name="theme-color" content="#474FAD">
+<meta name="color-scheme" content="light dark">
+<!-- Tab icon: the app's purple, drawn inline so there is no extra image file. -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23474FAD'/%3E%3Cpath d='M9 23v-7M16 23V9M23 23v-10' stroke='white' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E">
+
+<!-- ===== Structured data: tells Google this page is a free finance web app ===== -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "PR Pay Tracker",
+  "url": "https://gregarious-capybara-fe4c84.netlify.app/",
+  "description": "Log your shifts and see your gross and net pay with Puerto Rico taxes, overtime and holiday pay.",
+  "applicationCategory": "FinanceApplication",
+  "operatingSystem": "Any (web browser)",
+  "inLanguage": ["en", "es"],
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+
+<!-- ===== Font (Inter, from the Figma design) and styles ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
+<!-- Page heading for search engines and screen readers (hidden on screen; each screen draws its own title). -->
+<h1 class="sr-only">PR Pay Tracker: Puerto Rico paycheck and tax calculator</h1>
+
 <div class="phone" id="phone">
-  <main class="screen" id="screen" aria-live="polite"></main>
-  <nav class="nav" id="nav"></nav>
+  <main class="screen" id="screen" aria-live="polite">
+    <!-- Shown only if JavaScript is off; app.js replaces it as soon as it runs. -->
+    <noscript>
+      <div class="empty">
+        <p><b>PR Pay Tracker</b> logs your shifts and shows your gross and net pay with Puerto Rico taxes
+        (Social Security, Medicare, SINOT and PR income tax), overtime and holiday pay.</p>
+        <p>Please turn on JavaScript to use it.</p>
+      </div>
+    </noscript>
+  </main>
+  <nav class="nav" id="nav" aria-label="Main"></nav>
   <div id="overlay"></div>
 </div>
 

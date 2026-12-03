@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gregarious-capybara-fe4c84.netlify.app/sitemap.xml

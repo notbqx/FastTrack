@@ -1,5 +1,40 @@
+/* =====================================================================================================
+   PR Pay Tracker: screens, saved data and events
+   -----------------------------------------------------------------------------------------------------
+   Uses the math in js/engine.js (payHistory, taxes, rangeSummary…), which index.html loads first.
+
+   HOW IT WORKS
+   - Everything the user saves lives in one object, `state` (jobs, shifts, settings). It is stored in the
+     browser's localStorage as JSON by save(). Nothing is sent to a server.
+   - Things that only matter while the page is open (selected range, open sheet, form being typed…) live in `ui`.
+   - Each screen is a function that returns an HTML string: home(), shift() (the Today screen), calendar(),
+     options() (Settings), alerts() (Notifications). render() puts the current one into #screen.
+   - The screen comes from the URL hash: #home, #shift, #calendar, #options, #alerts.
+   - Buttons don't have their own handlers. They carry data-a="action" and ONE click listener at the bottom
+     (see EVENTS) runs the matching `case`. Form fields carry data-f / data-j and are handled the same way.
+     To add a button: put data-a="myAction" on it, then add `case 'myAction':` in the click listener.
+   - After a change, the screen is simply drawn again (render). Typing in the Today form only redraws the
+     pay preview, so the field you're typing in keeps focus.
+
+   CONTENTS
+     1. Translations + formatting (S, money, fmtDate…)
+     2. Icons
+     3. Sample data + saving (mockState, state, save)
+     4. Theme (light / dark / system)
+     5. UI state, holidays, results helpers, navigation
+     6. Notifications
+     7. Screens: Home, Today, Calendar + day card, Settings, Notifications
+     8. Sheets (pop-ups from the bottom) + CSV export
+     9. Render
+    10. Events (clicks, typing, keyboard, back/forward)
+
+   The whole file is wrapped in { … } so its names stay private and can't clash with the browser's globals.
+   ===================================================================================================== */
 {
-/* ===== Translations: S("English") → Spanish when the language is Español ===== */
+/* ===== 1. Translations + formatting =================================================================
+   Write UI text in English inside S('…'). When the language is Español, S() returns the Spanish from ES.
+   To add text: use S('New text') in the screen, then add 'New text': 'Texto nuevo' below.
+   Text with no entry here just shows in English. */
 const ES = {
   'Home': 'Inicio', 'Today': 'Hoy', 'Calendar': 'Calendario', 'Settings': 'Ajustes', 'Notifications': 'Notificaciones', 'Back': 'Atrás',
   'Net': 'Neto', 'net': 'neto', 'Gross': 'Bruto', 'Hours': 'Horas', 'Overtime': 'Horas extra', 'hrs': 'hrs', 'hr': 'h', 'Taxes': 'Impuestos',
@@ -60,13 +95,15 @@ const ES = {
   'No notifications yet. We\'ll remind you to log shifts, and tell you about paydays, weekly totals and overtime.': 'Aún no hay notificaciones. Te recordaremos registrar turnos y te avisaremos de días de pago, totales semanales y horas extra.',
   'Notifications are off. Turn them on in Settings.': 'Las notificaciones están apagadas. Actívalas en Ajustes.', 'unread': 'sin leer',
 };
-const S = en => (state.lang === 'es' && ES[en]) || en;
-const loc = () => state.lang === 'es' ? 'es-PR' : 'en-US';
+const S = en => (state.lang === 'es' && ES[en]) || en;            // translate
+const loc = () => state.lang === 'es' ? 'es-PR' : 'en-US';       // locale for dates and times
+// esc(): make user text (job names, notes) safe to put inside HTML. Always use it for anything the user typed.
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = v => '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const money0 = v => (v < 0 ? '-' : '') + '$' + Math.round(Math.abs(v)).toLocaleString('en-US');
-const num = v => (+v.toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const money = v => '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });   // $1,234.56 (no sign)
+const money0 = v => (v < 0 ? '-' : '') + '$' + Math.round(Math.abs(v)).toLocaleString('en-US');                         // $1,235 (whole dollars)
+const num = v => (+v.toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 });                                 // 7.5 (hours)
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// fmtDate("2026-11-26", { weekday: 'long' }) → "Thursday" in the current language. fmtTime("23:00") → "11:00 PM".
 const fmtDate = (s, o) => cap(D(s).toLocaleDateString(loc(), { timeZone: 'UTC', ...o }));
 const fmtTime = t => { const [h, m] = t.split(':').map(Number); return new Date(Date.UTC(2000, 0, 1, h, m)).toLocaleTimeString(loc(), { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' }); };
 
@@ -76,9 +113,9 @@ function prNow() {
     .formatToParts(new Date()).map(x => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
 }
-const TODAY = prNow().date;
+const TODAY = prNow().date;   // "YYYY-MM-DD" in Puerto Rico, fixed when the page loads
 
-/* ===== Icons ===== */
+/* ===== 2. Icons: inline SVG strings, used as ${I.home} inside the screen HTML ===================== */
 const I = {
   home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 19.5v-7.3a3 3 0 0 0-.9-2.1l-5.8-5.6a2 2 0 0 0-2.6 0L4.9 10.1a3 3 0 0 0-.9 2.1v7.3a1.5 1.5 0 0 0 1.5 1.5h3a1 1 0 0 0 1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v4a1 1 0 0 0 1 1h3a1.5 1.5 0 0 0 1.5-1.5Z"/></svg>',
   plus: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20V4M4 12h16"/></svg>',
@@ -94,9 +131,12 @@ const I = {
   warn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>',
 };
 
-/* ===== Sample data ===== */
+/* ===== 3. Sample data + saving =====================================================================
+   mockState() builds the demo data shown on a first visit: one job, and weekday shifts for the past year
+   (9 to 5, a few days off, some days with 1–2 hours of overtime). A fixed random seed makes it the same
+   for everyone. "Reset demo data" in Settings calls it again. */
 function mockState() {
-  let seed = 42;
+  let seed = 42;   // small seeded random number generator, so the sample data is always the same
   const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   let anchor = TODAY; while (dow(anchor) !== 5) anchor = addDays(anchor, -1);   // a recent Friday payday
   const shifts = [];
@@ -107,6 +147,7 @@ function mockState() {
     if (off) continue;
     shifts.push({ id: id++, jobId: 1, date: d, start: '09:00', end: `${17 + extra}:00`, brk: 0, tips: 0, note: '' });
   }
+  // The shape of `state`. v = save format version; read = keys of notifications already read.
   return {
     v: 1, lang: 'en', weekStart: 0, weekTime: '00:00', nextId: id,
     notify: { on: true, shift: true, payday: true, weekly: true, ot: true, hour: 18 },
@@ -115,16 +156,21 @@ function mockState() {
     shifts, read: [],
   };
 }
+// Load the saved state from this browser, or start with sample data. Changing KEY starts everyone fresh.
 const KEY = 'pr-pay-tracker-demo-v1';
 let state;
 try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
 if (!state || state.v !== 1) state = mockState();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage off: demo still works this visit */ } };
+// Settings added after the first version: fill in defaults when an older save doesn't have them.
+// (Add a line here whenever you add a new setting to state.)
 if (!['system', 'light', 'dark'].includes(state.theme)) state.theme = 'system';
 if (!/^\d\d:\d\d$/.test(state.weekTime || '')) state.weekTime = '00:00';   // workweek start time (older saves had none)
 if (!Array.isArray(state.holidaysOff)) state.holidaysOff = [];             // holidays the user's job doesn't pay
 
-/* Theme: "System" keeps whatever the page's host (Claude, or the device) chose; Light/Dark override it. */
+/* ===== 4. Theme ======================================================================================
+   The colours switch with the data-theme attribute on <html> ("light" / "dark"; none = follow the device).
+   "System" keeps whatever the page's host (the device, or an embedding page) chose; Light/Dark override it. */
 const root = document.documentElement;
 let hostTheme = root.getAttribute('data-theme'), ourTheme = hostTheme;
 function applyTheme() {
@@ -144,7 +190,15 @@ const themeWatch = new MutationObserver(() => {
 themeWatch.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 applyTheme();
 
-/* ===== UI state ===== */
+/* ===== 5. UI state, holidays, results helpers, navigation ===========================================
+   ui: what's on screen right now (not saved; a reload starts over).
+     range      Home's range pill ('1W' … 'ALL')         sel        index of the selected chart bar, or null
+     taxesOpen  Home's Taxes card is open                 job        job filter on Home/Calendar (0 = all jobs)
+     date       the day the Today screen is showing       shiftJob   the job picked on the Today screen
+     form       the Today form's current values           msg        message under the form ({ t, err })
+     cal        month shown on Calendar ("YYYY-MM")       day        day whose card is open on Calendar
+     sheet      the open bottom sheet ({ type: 'job' | 'csv' | 'holidays' | 'wipe', … }), or null
+     from       screen Today was opened from (for ‹ Back) keepDate   open Today on `date` instead of today */
 const ui = { range: '1M', sel: null, taxesOpen: false, job: 0, date: TODAY, shiftJob: 0, form: null, msg: null, cal: TODAY.slice(0, 7), day: null, sheet: null, confirm: null };
 const $ = id => document.getElementById(id);
 /* Paid holidays: PR's official holidays, minus the ones switched off in Settings. */
@@ -165,6 +219,7 @@ function holidaySet() {
   return set;
 }
 const holidayOn = d => holidaysIn(+d.slice(0, 4)).find(h => h.date === d);
+// results(): pay and taxes for every saved shift with the current settings. Recalculated each time (it's fast).
 const results = () => payHistory(state.shifts, state.jobs, state.profile, +state.weekStart, state.weekTime, holidaySet());
 /* "Thanksgiving: 1 h paid 1.5×" for a shift (its holiday hours r.hol). */
 const holidayText = (shift, r) => {
@@ -183,11 +238,18 @@ const workweekLabel = () => `${cap(D(addDays('2026-11-01', +state.weekStart)).to
 const splitText = parts => state.lang === 'es'
   ? `Cruza el inicio de tu semana laboral (${workweekLabel()}): ${num(parts[0].hours)} h cuentan en la semana anterior y ${num(parts[1].hours)} h en la siguiente.`
   : `Crosses your workweek start (${workweekLabel()}): ${num(parts[0].hours)} h count in the earlier week, ${num(parts[1].hours)} h in the next.`;
+// Navigation: the screen name is the URL hash (#home…). go('calendar') switches screens.
 const VIEWS = ['home', 'shift', 'calendar', 'options', 'alerts'];
 const view = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
 const go = v => { if (location.hash.slice(1) === v) { ui.keepDate = false; render(); } else location.hash = v; };
 
-/* ===== Notifications (built from the data, as of now) ===== */
+/* ===== 6. Notifications ==============================================================================
+   Not stored: rebuilt from the shifts each time, looking back 21 days. Each has a unique key
+   (e.g. "shift:2026-11-26"); read ones are remembered in state.read. Types:
+     shift    a usual workday (worked 2 of the same weekday in the past 4 weeks) with no shift logged
+     weekly   last workweek's net pay and hours, on the first day of the new workweek
+     paysoon / payday   estimated net pay the day before / on payday
+     ot       36+ hours in the current workweek (4 or fewer before overtime) */
 function notifications() {
   const n = state.notify, now = prNow();
   if (!n.on || !state.jobs.length) return [];
@@ -227,7 +289,11 @@ function notifications() {
 }
 const unreadCount = () => notifications().filter(x => !state.read.includes(x.key)).length;
 
-/* ===== Screens ===== */
+/* ===== 7. Screens ====================================================================================
+   Each function returns the HTML for one screen. Text goes through S() for Spanish, and anything the
+   user typed through esc(). The CSS classes are in css/styles.css. */
+
+/* Home: big net amount, Gross / Hours / Overtime, bar chart, range pills, Taxes card. */
 function home() {
   const rs = results().filter(r => !ui.job || r.jobId === ui.job);
   const top = `<div class="top"><a class="ibtn" href="#options" aria-label="${S('Settings')}">${I.gear}</a>
@@ -271,6 +337,8 @@ function home() {
   </section>`;
 }
 
+/* The purple job picker. field = the ui key it sets ('job' or 'shiftJob'); allowAll adds "All jobs".
+   With only one job it's just a label. */
 function jobPill(field, allowAll) {
   if (state.jobs.length === 1 && !allowAll) return `<span class="pill-sel static">${esc(state.jobs[0].name)}</span>`;
   if (state.jobs.length === 1) return `<span class="pill-sel static">${esc(state.jobs[0].name)}</span>`;
@@ -279,6 +347,9 @@ function jobPill(field, allowAll) {
     ${state.jobs.map(j => `<option value="${j.id}" ${j.id === cur ? 'selected' : ''}>${esc(j.name)}</option>`).join('')}</select></label>`;
 }
 
+/* ----- Today screen (route #shift): log or edit the shift for ui.date ----- */
+
+/* Fill ui.form with the saved shift for ui.date + job, or a new one. One shift per job per day. */
 function loadForm() {
   if (!state.jobs.some(j => j.id === ui.shiftJob)) ui.shiftJob = state.jobs[0]?.id || 0;
   const s = state.shifts.find(x => x.jobId === ui.shiftJob && x.date === ui.date);
@@ -288,6 +359,8 @@ function loadForm() {
   ui.form = s ? { ...s } : { id: 0, jobId: ui.shiftJob, date: ui.date, start: j?.start || '', end: j?.end || '', brk: j?.brk ?? '', tips: 0, meal: false, note: '' };
   ui.confirmDel = false;
 }
+/* Pay for the form as typed (not saved yet). It runs payHistory with all OTHER shifts too, so weekly overtime
+   and the yearly tax limits are the same as they'll be after Save. Returns totals + parts (2 if split). */
 function estimate() {
   const f = ui.form;
   if (!f.start || !f.end) return null;
@@ -296,6 +369,7 @@ function estimate() {
   const parts = payHistory([...others, draft], state.jobs, state.profile, +state.weekStart, state.weekTime, holidaySet()).filter(r => r.shift === draft);
   return parts.length ? { ...totals(parts), parts } : null;
 }
+/* The live Net / Gross / Hours / Overtime preview and its notes (holiday, meal penalty, deductions, split). */
 function previewHtml() {
   const e = estimate();
   return `<span class="lbl" style="padding-left:6px">${S('Net')}</span><div class="net" style="text-align:center">${e ? money(e.net) : '—'}</div>
@@ -306,6 +380,7 @@ function previewHtml() {
   ${e && e.parts.length > 1 ? `<p class="split">${splitText(e.parts)}</p>` : ''}
   <p class="fine" style="text-align:center;margin-top:6px">${S('Taxes are an estimate. Compare with your pay stub.')}</p>`;
 }
+/* The Today screen itself. */
 function shift() {
   if (!state.jobs.length) return `<div class="empty"><p>${S('Add a job first, so we know your hourly rate.')}</p><button class="btn" data-a="newjob">${S('Add job')}</button></div>`;
   if (!ui.form || ui.form.date !== ui.date || ui.form.jobId !== ui.shiftJob) loadForm();
@@ -335,6 +410,7 @@ function shift() {
   </div>`;
 }
 
+/* ----- Calendar: month grid; a green dot marks days with a shift; future days can't be tapped ----- */
 function calendar() {
   const [y, m] = ui.cal.split('-').map(Number), first = ui.cal + '-01', ws = +state.weekStart;
   const canNext = ui.cal < TODAY.slice(0, 7);
@@ -354,6 +430,7 @@ function calendar() {
     <div class="grid">${names.map(n => `<div class="wd">${n}</div>`).join('')}${cells}</div>
   </div>`;
 }
+/* The card shown over the Calendar for the tapped day (ui.day). Drawn into #overlay. */
 function dayCard() {
   // A day's card shows the shifts that START that day, whole (both parts if split at the workweek start).
   const d = ui.day, rs = byShift(results().filter(r => r.shift.date === d && (!ui.job || r.jobId === ui.job))).sort((a, b) => a.shift.start.localeCompare(b.shift.start));
@@ -368,6 +445,8 @@ function dayCard() {
   </section>`;
 }
 
+/* ----- Settings (route #options): Jobs, Taxes, App, Data -----
+   Fields named data-f="p.xxx" save to state.profile.xxx, "n.xxx" to state.notify.xxx (see the change listener). */
 function options() {
   const p = state.profile, n = state.notify;
   const freqName = f => S(cap(f));
@@ -408,6 +487,7 @@ function options() {
   <p class="fine" style="margin:16px 2px 0">${S('Estimates only — not tax advice. Check your pay stub.')}</p>`;
 }
 
+/* ----- Notifications (route #alerts): grouped into Today and Earlier ----- */
 function alerts() {
   const list = notifications();
   const head = `<div class="phead"><a class="ibtn" href="#home" aria-label="${S('Back')}">${I.left}</a><h1>${S('Notifications')}</h1></div>`;
@@ -433,7 +513,13 @@ function alerts() {
     + (list.some(x => !state.read.includes(x.key)) ? `<div class="center"><button class="link" data-a="readall" style="margin-top:12px">${S('Mark all as read')}</button></div>` : '');
 }
 
-/* ===== Sheets (job editor, CSV, confirm) ===== */
+/* ===== 8. Sheets + CSV export =======================================================================
+   A sheet is the panel that slides up from the bottom. ui.sheet.type picks which one:
+     job       add / edit a job (edits a COPY in ui.sheet.job; Save writes it to state, Cancel drops it)
+     csv       the CSV text with a Copy button (hosted pages can't download files)
+     holidays  switch PR holidays on/off
+     wipe      "Delete all data?" confirmation
+   Job-sheet fields use data-j="key" (a job property) and data-jd="index:key" (a deduction row). */
 function sheetHtml() {
   const sh = ui.sheet;
   if (!sh) return '';
@@ -487,6 +573,8 @@ function sheetHtml() {
   }
   return `<div class="scrim top" data-a="closesheet"></div><section class="sheet" role="dialog" aria-modal="true">${inner}</section>`;
 }
+/* All shifts as CSV text (one row per shift). q() quotes a value, and puts ' before =, +, - or @ so a
+   spreadsheet won't run it as a formula. */
 function csv() {
   const q = v => { v = String(v ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   const name = id => state.jobs.find(j => j.id === id)?.name || '';
@@ -497,7 +585,7 @@ function csv() {
       r.gross.toFixed(2), r.ss.toFixed(2), r.med.toFixed(2), r.sinot.toFixed(2), r.pr.toFixed(2), r.ded.toFixed(2), r.net.toFixed(2), q(r.shift.note)].join(','))].join('\n');
 }
 
-/* ===== Render ===== */
+/* ===== 9. Render: draw the current screen, the bottom nav and any overlay ============================ */
 function render() {
   const v = view();
   document.documentElement.lang = state.lang;
@@ -506,17 +594,22 @@ function render() {
     .map(([k, l, ic]) => `<a href="#${k}" ${k === 'shift' ? 'data-a="gotoday"' : ''} class="${v === k ? 'on' : ''}" ${v === k ? 'aria-current="page"' : ''}>${ic}<span>${S(l)}</span></a>`).join('');
   $('overlay').innerHTML = (v === 'calendar' && ui.day ? dayCard() : '') + sheetHtml();
 }
+// Redraw without jumping back to the top of the screen.
 const rerenderKeepScroll = () => { const y = $('screen').scrollTop; render(); $('screen').scrollTop = y; };
 
-/* ===== Events ===== */
+/* ===== 10. Events ====================================================================================
+   One listener per event type for the whole page. A click finds the nearest element with data-a="…"
+   and runs that case. Cases that `break` redraw the screen afterwards; cases that `return` handle it themselves. */
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-a]');
   if (!a) return;
   const d = a.dataset;
   switch (d.a) {
+    // --- Home ---
     case 'range': ui.range = d.r; ui.sel = null; break;
     case 'bar': ui.sel = ui.sel === +d.i ? null : +d.i; break;
     case 'taxes': ui.taxesOpen = !ui.taxesOpen; break;
+    // --- Calendar ---
     case 'month': { const n = addMonths(ui.cal + '-01', +d.n).slice(0, 7); if (n <= TODAY.slice(0, 7)) { ui.cal = n; ui.day = null; } break; }
     case 'day': ui.day = d.d; break;
     case 'closeday': ui.day = null; break;
@@ -525,6 +618,7 @@ document.addEventListener('click', e => {
     case 'gotoday': e.preventDefault(); ui.date = TODAY; ui.form = null; ui.msg = null; go('shift'); return;
     // ‹ on Today: back to the screen you came from (Home, Calendar, Notifications…); Home if none.
     case 'back': go(ui.from && ui.from !== 'shift' ? ui.from : 'home'); return;
+    // --- Today form ---
     case 'saveshift': {
       const f = ui.form;
       if (!f.start || !f.end || ui.date > TODAY) return;
@@ -537,6 +631,7 @@ document.addEventListener('click', e => {
     case 'askdel': ui.confirmDel = true; break;
     case 'nodel': ui.confirmDel = false; break;
     case 'delshift': state.shifts = state.shifts.filter(s => s.id !== ui.form.id); save(); loadForm(); ui.msg = { t: 'Shift deleted.' }; break;
+    // --- Settings + job sheet ---
     case 'lang': state.lang = d.l; save(); break;
     case 'theme': state.theme = d.t; save(); applyTheme(); break;
     case 'newjob': ui.sheet = { type: 'job', isNew: true, job: { id: 0, name: '', rate: 10.5, ot: 1.5, hol: 1.5, freq: 'biweekly', anchor: '', start: '09:00', end: '17:00', brk: 0, tips: false } }; break;
@@ -558,6 +653,7 @@ document.addEventListener('click', e => {
     case 'delded': ui.sheet.job.deds = ui.sheet.job.deds.filter((_, i) => i !== +d.i); rerenderSheet(); return;
     case 'askdeljob': ui.sheet.confirmDel = true; break;
     case 'deljob': { const id = ui.sheet.job.id; state.jobs = state.jobs.filter(j => j.id !== id); state.shifts = state.shifts.filter(s => s.jobId !== id); ui.sheet = null; ui.job = 0; ui.form = null; save(); break; }
+    // --- Data (CSV, reset, delete all) ---
     case 'csv': ui.sheet = { type: 'csv' }; break;
     case 'copycsv': {
       const ta = $('csvtext');
@@ -569,6 +665,7 @@ document.addEventListener('click', e => {
     case 'wipe': state.shifts = []; state.jobs = []; state.read = []; ui.sheet = null; ui.form = null; ui.job = 0; save(); break;
     case 'reset': { const { lang, theme } = state; state = mockState(); Object.assign(state, { lang, theme });ui.form = null; ui.job = 0; ui.sel = null; save(); break; }
     case 'closesheet': ui.sheet = null; break;
+    // --- Notifications: tapping one marks it read, then opens that day (shift reminders) or Home ---
     case 'note': {
       if (!state.read.includes(d.k)) state.read.push(d.k);
       save();
@@ -598,6 +695,8 @@ document.addEventListener('input', e => {
     j[k] = t.type === 'number' ? +t.value : t.value;
   }
 });
+/* "change" fires when a field is done changing (a switch flipped, a dropdown picked, a field left).
+   data-j = job sheet, data-hol = holidays sheet, data-f = everything else (job filter, settings). */
 document.addEventListener('change', e => {
   const t = e.target, f = t.dataset.f, k = t.dataset.j;
   if (t.dataset.jd) return;
@@ -624,7 +723,9 @@ document.addEventListener('change', e => {
   } else return;
   rerenderKeepScroll();
 });
+// Redraw only the overlay (sheet / day card), keeping the sheet's scroll position.
 function rerenderSheet() { const s = document.querySelector('.sheet'), y = s ? s.scrollTop : 0; $('overlay').innerHTML = (view() === 'calendar' && ui.day ? dayCard() : '') + sheetHtml(); const n = document.querySelector('.sheet'); if (n) n.scrollTop = y; }
+// Escape closes an open sheet or day card.
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (ui.sheet || ui.day)) { ui.sheet = null; ui.day = null; render(); } });
 let lastView = view();
 window.addEventListener('hashchange', () => {
@@ -637,5 +738,6 @@ window.addEventListener('hashchange', () => {
   ui.keepDate = false;
   ui.day = null; ui.sheet = null; render(); $('screen').scrollTop = 0;
 });
-render();
+
+render();   // first draw when the page loads
 }

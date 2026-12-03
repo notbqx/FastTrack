@@ -45,12 +45,30 @@ on first load, and your changes are saved in your browser (localStorage), so the
 
 ```
 demo/
-├─ index.html       page shell (phone frame, screens, bottom nav)
+├─ index.html       page shell (phone frame) + SEO and social-preview tags
+├─ robots.txt       tells search engines they may index the site
+├─ sitemap.xml      the page list for search engines
 ├─ css/styles.css   all styles, light + dark theme
 └─ js/
    ├─ engine.js     pay + PR tax engine (no DOM; can be loaded in Node for testing)
    └─ app.js        screens, translations, sample data, events
 ```
+
+Each file starts with a comment explaining how it works and a numbered table of contents.
+
+## Editing the code
+
+| To change… | Look in |
+|---|---|
+| Tax rates or add a tax year | `RULES` at the top of `js/engine.js` |
+| Overtime, holiday pay, split shifts | `payHistory()` in `js/engine.js` |
+| PR holiday list | `prHolidays()` in `js/engine.js` + `HOLIDAY_NAMES` in `js/app.js` |
+| Spanish text | the `ES` list at the top of `js/app.js` (write English in `S('…')`, add the Spanish there) |
+| A screen's layout | `home()`, `shift()` (Today), `calendar()`, `options()` (Settings), `alerts()` in `js/app.js` |
+| What a button does | its `data-a="…"` name → the matching `case` in the click listener at the end of `js/app.js` |
+| Colours | the variables in section 1 of `css/styles.css` (each has a light and a dark value) |
+| Sample data | `mockState()` in `js/app.js` |
+| Site address (if the URL changes) | `index.html`, `robots.txt` and `sitemap.xml` |
 
 ## Tax test cases
 
