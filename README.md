@@ -53,14 +53,11 @@ demo/
 └─ js/
    ├─ engine.js     pay + PR tax engine (no DOM; can be loaded in Node for testing)
    └─ app.js        screens, translations, sample data, events
-PayTracker.Core/    the original C# pay/tax calculator
-PayTracker.Tests/   xUnit tests for the C# calculator
-_archive/           earlier full-stack version (Blazor Server, sign-in, SQLite)
 ```
 
-## Tests
+## Tax test cases
 
-The tax engine must match these cases (simplified method: annualize the period's gross, subtract the
+The tax engine (`demo/js/engine.js`) matches these cases (simplified method: annualize the period's gross, subtract the
 exemption, apply the brackets, take 92%, and divide back to the period):
 
 | Gross (monthly) | SS | Medicare | SINOT | PR tax | Net |
@@ -69,12 +66,6 @@ exemption, apply the brackets, take 92%, and divide back to the period):
 | $1,452.50 | $90.06 | $21.06 | $4.36 | $26.46 | **$1,310.56** |
 | $1,505.00 | $93.31 | $21.82 | $4.52 | $29.84 | **$1,355.51** |
 | $1,426.25 | $88.43 | $20.68 | $4.28 | $24.77 | **$1,288.09** |
-
-Run the C# tests with:
-
-```bash
-dotnet test
-```
 
 ## Design
 
