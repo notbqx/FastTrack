@@ -33,16 +33,13 @@ PR taxes (Social Security, Medicare, SINOT, PR income tax) calculated automatica
 
 Rates are kept per year in the engine, so a new tax year is easy to add.
 
-## Running it
+## Live demo
 
-The demo is plain HTML, CSS and JavaScript, with no build step and no server code.
-Serve the `demo/` folder with any static server (opening it with `file://` breaks the routes), for example:
+**[Open PR Pay Tracker](https://gregarious-capybara-fe4c84.netlify.app/)** (hosted on Netlify). It works best on a phone,
+or in a narrow browser window.
 
-```bash
-npx serve demo
-```
-
-Sample data is generated on first load, and your changes are saved in the browser (localStorage).
+The app is plain HTML, CSS and JavaScript (no build step, no server code). Sample data is generated
+on first load, and your changes are saved in your browser (localStorage), so they stay on that device only.
 
 ## Project layout
 
